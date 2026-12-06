@@ -1,0 +1,35 @@
+# Node
+node_modules/
+npm-debug.log*
+yarn-error.log*
+dist/
+build/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Java
+target/
+*.class
+
+# Secrets and local env
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# Docker local state
+.docker/
+docker-compose.override.local.yml
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

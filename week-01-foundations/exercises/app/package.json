@@ -1,0 +1,14 @@
+{
+  "name": "week01-app",
+  "version": "1.0.0",
+  "description": "Minimal Node.js HTTP service used to practise containerizing an application",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}
