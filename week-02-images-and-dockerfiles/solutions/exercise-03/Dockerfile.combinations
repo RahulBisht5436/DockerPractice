@@ -1,0 +1,26 @@
+# Exercise 3 Part A - the four CMD/ENTRYPOINT combinations.
+#
+# These are four separate Dockerfiles concatenated for readability. Split them
+# into Dockerfile.a .. Dockerfile.d to run the comparison, or build with
+# --target if you prefer a single multi-stage file.
+
+# ---------------------------------------------------------------- Dockerfile.a
+# CMD only. Run-time arguments REPLACE the CMD entirely.
+FROM alpine:3.20 AS a
+CMD ["echo", "hello"]
+
+# ---------------------------------------------------------------- Dockerfile.b
+# ENTRYPOINT only. Run-time arguments are APPENDED to the entrypoint.
+FROM alpine:3.20 AS b
+ENTRYPOINT ["echo", "hello"]
+
+# ---------------------------------------------------------------- Dockerfile.c
+# ENTRYPOINT + CMD. The entrypoint is fixed; CMD is the default argument,
+# which run-time arguments replace. This is the CLI-tool pattern.
+FROM alpine:3.20 AS c
+ENTRYPOINT ["echo"]
+CMD ["hello"]
+
+# ---------------------------------------------------------------- Dockerfile.d
+# Neither. Inherits alpine's default CMD, which is ["/bin/sh"].
+FROM alpine:3.20 AS d

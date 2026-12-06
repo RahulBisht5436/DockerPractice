@@ -1,0 +1,29 @@
+# Exercise 3 Part C solution: a container that behaves like a native CLI.
+# Copy to exercises/report-tool/Dockerfile
+
+FROM python:3.12-alpine
+
+WORKDIR /app
+
+# No dependencies to install, so there is nothing to cache separately here.
+# With dependencies it would be:
+#   COPY requirements.txt ./
+#   RUN pip install --no-cache-dir -r requirements.txt
+#   COPY report.py ./
+COPY report.py ./
+
+# ENTRYPOINT is the tool itself: it ALWAYS runs.
+# `-u` makes stdout unbuffered, so output appears immediately rather than
+# being held in a buffer until exit. In a container whose stdout is a pipe
+# rather than a terminal, Python buffers aggressively, and this is the usual
+# cause of "my container produces no logs until it crashes".
+ENTRYPOINT ["python", "-u", "/app/report.py"]
+
+# CMD is the DEFAULT argument, replaced by anything the user passes.
+# Empty default means `docker run img` prints a text report, while
+# `docker run img --format json` works exactly like the native tool.
+CMD []
+
+LABEL org.opencontainers.image.title="report-tool" \
+      org.opencontainers.image.description="Environment report CLI used in Week 02 exercise 3" \
+      org.opencontainers.image.licenses="MIT"

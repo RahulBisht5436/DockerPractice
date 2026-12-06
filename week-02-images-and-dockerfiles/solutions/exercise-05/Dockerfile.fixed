@@ -1,0 +1,74 @@
+# Exercise 5 solution: Dockerfile.bad, repaired with Week 02 material only.
+# The remaining TODOs are deliberate: they mark what Weeks 06 and 07 fix,
+# so you can see the progression rather than jumping to the final answer.
+
+# FIX 1 (was: FROM node:latest)
+#   Pinned minor version, and the alpine variant instead of the ~1.1 GB Debian default.
+FROM node:20.18-alpine
+
+ARG APP_VERSION=0.0.0-dev
+ARG GIT_SHA=unknown
+
+WORKDIR /app
+
+# FIX 2 (was: ADD . /app before npm install)
+#   COPY instead of ADD, manifests first so the dependency layer caches
+#   independently of application source.
+COPY package.json package-lock.json ./
+
+# FIX 3 (was: npm install)
+#   `ci` installs exactly the lockfile and fails if it disagrees with the manifest.
+#   --omit=dev keeps test tooling out of the runtime image.
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY server.js ./
+
+# FIX 4 (was: four separate RUN lines installing curl, vim, git, build-essential
+#       on a Debian base, with no cleanup)
+#   None of those tools are needed at runtime. vim and git in a production image are
+#   attack surface, not convenience. If a diagnostic tool is genuinely required,
+#   install exactly one, in a single layer, with the cache cleaned in the SAME layer.
+#   Alpine's equivalent, kept here as the pattern:
+#       RUN apk add --no-cache curl
+#   Omitted entirely because the app does not need it. See explanation.md on
+#   debugging distroless-style images without a shell.
+
+# FIX 5 (was: RUN curl ... install.sh -o /tmp/unused.sh)
+#   Removed. It downloaded an unverified script from the internet into the image:
+#   a network dependency, a supply-chain risk, and dead weight.
+
+# FIX 6 (was: ENV DATABASE_PASSWORD=... and ENV NPM_TOKEN=...)
+#   Secrets removed. They are supplied at RUN time, never baked in.
+#   Any real credential that reached a published image must be ROTATED;
+#   deleting the layer does not help.
+
+# FIX 7 (was: ENV DEBIAN_FRONTEND=noninteractive)
+#   Removed. ENV persists into the running container and silently changes the
+#   behaviour of anything run inside it later. Scope it to a single RUN instead:
+#       RUN DEBIAN_FRONTEND=noninteractive apt-get install -y ...
+
+# FIX 8 (was: dd a 120 MB file, then rm -rf it in the next RUN)
+#   Removed. Deleting in a later layer does not shrink the image: the bytes stay
+#   in the earlier layer and are still pushed and pulled. Cleanup must happen in
+#   the SAME RUN, or the artifact must be left behind in a build stage.
+
+ENV APP_VERSION=${APP_VERSION} \
+    GIT_SHA=${GIT_SHA} \
+    NODE_ENV=production
+
+EXPOSE 3000
+
+LABEL org.opencontainers.image.title="week02-app" \
+      org.opencontainers.image.source="https://github.com/RahulBisht5436/DockerPractice" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+
+# FIX 9 (was: CMD npm start, shell form)
+#   Exec form, and node directly rather than through npm, so the Node process is
+#   PID 1 and receives SIGTERM. npm would add a second process that does not
+#   forward signals reliably.
+CMD ["node", "server.js"]
+
+# TODO Week 06: multi-stage build, so build tooling never reaches the runtime stage.
+# TODO Week 07: USER node (non-root), HEALTHCHECK, read-only root filesystem,
+#               dropped capabilities, and image scanning in CI.

@@ -1,0 +1,29 @@
+# Exercise 5 input: this Dockerfile has at least eight distinct problems.
+# Find them ALL before you build it. Order your findings by severity.
+#
+# It does build, and the app does work. That is the point: "it works" is not a
+# review standard. Write your list first, then run hadolint and compare.
+
+FROM node:latest
+
+ADD . /app
+
+WORKDIR /app
+
+RUN npm install
+
+RUN apt-get update
+RUN apt-get install -y curl vim git build-essential
+
+RUN curl -fsSL https://raw.githubusercontent.com/docker/docker-install/master/install.sh -o /tmp/unused.sh
+
+ENV DATABASE_PASSWORD=p@ssw0rd-prod-2024
+ENV NPM_TOKEN=npm_1a2b3c4d5e6f7g8h9i0jFAKEDONOTUSE
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN mkdir -p /app/cache && dd if=/dev/zero of=/app/cache/warm.bin bs=1M count=120
+RUN rm -rf /app/cache
+
+EXPOSE 3000
+
+CMD npm start

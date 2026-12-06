@@ -1,0 +1,20 @@
+# Exercise 1 input: deliberately badly ordered. DO NOT COPY THIS PATTERN.
+#
+# The bug is not that it fails. It builds and runs correctly.
+# The bug is that every source change throws away the dependency install.
+# Measure it, then write a correct `Dockerfile` next to this one.
+
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Everything is copied first, so this layer's cache key depends on the
+# contents of EVERY file in the context, including server.js.
+COPY . .
+
+# ...which means this expensive step re-runs whenever any source file changes.
+RUN npm ci
+
+EXPOSE 3000
+
+CMD ["node", "server.js"]

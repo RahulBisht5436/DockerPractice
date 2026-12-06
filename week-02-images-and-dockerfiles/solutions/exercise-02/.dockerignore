@@ -1,0 +1,49 @@
+# Exercise 2 solution. Copy to exercises/app/.dockerignore
+#
+# Grouped by WHY each entry is here, because that is the part that matters in a
+# review. Speed is the least important of the four reasons.
+
+# --- Correctness: host-built artifacts must never shadow container-built ones
+node_modules
+.npm
+dist
+build
+coverage
+.nyc_output
+**/__pycache__
+**/*.py[cod]
+.venv
+venv
+target
+
+# --- Security: never ship credentials or history into an image layer
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.aws
+.ssh
+.npmrc
+.git
+.gitignore
+
+# --- Correctness + cache: build definitions are not application inputs
+Dockerfile*
+.dockerignore
+docker-compose*.yml
+compose*.yaml
+
+# --- Cache stability: files that churn without affecting the build
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode
+.idea
+*.swp
+
+# --- Noise: documentation does not belong in a runtime image
+*.md
+!README.md
+docs
