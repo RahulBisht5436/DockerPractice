@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1
+# Exercise 5 starter: correct, multi-platform, and slow. With --platform linux/arm64 on an amd64
+# machine, every stage below runs the arm64 image under QEMU emulation, including the Go compiler.
+# Build from the exercises folder:
+#   docker buildx build --builder w6-multiarch --platform linux/amd64,linux/arm64 \
+#     -t localhost:5000/week06-hello:emulated --push -f 05-multiarch/Dockerfile.emulated go-app
+FROM golang:1.27 AS build
+WORKDIR /src
+COPY go.mod *.go ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/hello .
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/hello /hello
+EXPOSE 8080
+ENTRYPOINT ["/hello"]

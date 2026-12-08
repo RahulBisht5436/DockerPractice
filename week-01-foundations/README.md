@@ -34,8 +34,8 @@ Roughly 6 to 8 hours total. A suggested split:
 
 ## Prerequisites
 
-- Docker Desktop installed and running. Setup instructions for Windows, macOS and Linux are in
-  [index/getting-started.md](../index/getting-started.md).
+- Docker Desktop installed and running. Setup instructions for Windows, macOS and Linux are in the
+  official [Get Docker](https://docs.docker.com/get-started/get-docker/) guide.
 - A terminal you are comfortable with (PowerShell, Windows Terminal, bash, or zsh).
 - Basic command-line skills: `cd`, `ls`/`dir`, editing a text file.
 - No Node.js installation required. That is part of the point: the container brings its own runtime.

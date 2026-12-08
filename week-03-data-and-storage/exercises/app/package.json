@@ -1,0 +1,18 @@
+{
+  "name": "week03-notes",
+  "version": "1.0.0",
+  "description": "Notes API that persists to a data directory, used to study volumes, bind mounts and permissions",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "pino": "^9.5.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT"
+}

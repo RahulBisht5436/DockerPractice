@@ -1,0 +1,7 @@
+# Exercise 4 solution, mode "bind": the Week 03 approach, a bind mount plus node --watch.
+#   docker compose -f compose.yaml -f compose.bind.yaml up -d
+services:
+  api:
+    command: ["node", "--watch", "src/api.js"]
+    volumes:
+      - ./workdir/src:/app/src

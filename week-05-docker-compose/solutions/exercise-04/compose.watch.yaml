@@ -1,0 +1,13 @@
+# Exercise 4 solution, mode "watch": Compose syncs changed files into the running container through
+# the Docker API, and node --watch inside the container restarts the process.
+#   docker compose -f compose.yaml -f compose.watch.yaml up --watch
+services:
+  api:
+    command: ["node", "--watch", "src/api.js"]
+    develop:
+      watch:
+        - action: sync
+          path: ./workdir/src
+          target: /app/src
+        - action: rebuild
+          path: ./workdir/package-lock.json

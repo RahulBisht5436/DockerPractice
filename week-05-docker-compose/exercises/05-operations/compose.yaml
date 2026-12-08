@@ -1,0 +1,130 @@
+# Week 05 reference stack: proxy -> api -> (postgres, redis) <- worker, with a one-off migrate step.
+#   cp .env.example .env && docker compose up -d --wait
+name: week05-ops
+
+x-app: &app
+  image: week05-jobs:1.0
+  build: ../app
+  pull_policy: build
+  networks: [back]
+  labels:
+    course: docker-practice
+  restart: unless-stopped
+
+x-app-env: &app-env
+  PGHOST: db
+  PGUSER: jobs
+  PGDATABASE: jobs
+  PGPASSWORD: ${PGPASSWORD:?PGPASSWORD is not set - copy .env.example to .env}
+  REDIS_URL: redis://redis:6379
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+services:
+  proxy:
+    image: nginx:1.29-alpine
+    ports:
+      - "127.0.0.1:${PROXY_PORT:-18500}:8080"
+    volumes:
+      - ./proxy/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    networks: [front]
+    depends_on:
+      api:
+        condition: service_healthy
+    labels:
+      course: docker-practice
+    restart: unless-stopped
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      SERVICE_NAME: api
+    networks: [front, back]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: ["node", "src/worker.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker
+      WORK_MS: ${WORK_MS:-200}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  migrate:
+    <<: *app
+    command: ["node", "src/migrate.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: migrate
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_DB: jobs
+      POSTGRES_PASSWORD: ${PGPASSWORD:?PGPASSWORD is not set - copy .env.example to .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [back]
+    healthcheck:
+      # -h 127.0.0.1: during first-time init Postgres runs a temporary server on the Unix socket only,
+      # so a socket check would report "ready" before the real server is accepting TCP connections.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jobs", "-d", "jobs"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+    labels:
+      course: docker-practice
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+    labels:
+      course: docker-practice
+    restart: unless-stopped
+
+networks:
+  front:
+    labels:
+      course: docker-practice
+  back:
+    internal: true
+    labels:
+      course: docker-practice
+
+volumes:
+  pgdata:
+    labels:
+      course: docker-practice
+  redisdata:
+    labels:
+      course: docker-practice

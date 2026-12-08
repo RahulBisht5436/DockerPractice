@@ -1,0 +1,9 @@
+# CI overrides. Used explicitly: docker compose -f compose.yaml -f compose.ci.yaml ...
+# (Passing -f turns off the automatic compose.override.yaml.)
+services:
+  api:
+    environment:
+      APP_ENV: ci
+      LOG_LEVEL: warn
+    # CI runners talk to the API over the project network; nothing needs a host port.
+    ports: !reset []

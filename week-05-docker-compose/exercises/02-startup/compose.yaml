@@ -1,0 +1,69 @@
+# Exercise 2 starter: this stack has a startup-ordering bug. Do not fix it until you have reproduced it.
+#   cp .env.example .env && docker compose up -d
+name: week05-startup
+
+x-app-env: &app-env
+  PGHOST: db
+  PGUSER: jobs
+  PGDATABASE: jobs
+  PGPASSWORD: ${PGPASSWORD:?PGPASSWORD is not set - copy .env.example to .env}
+  REDIS_URL: redis://redis:6379
+
+services:
+  api:
+    image: week05-jobs:1.0
+    build: ../app
+    pull_policy: build
+    ports:
+      - "127.0.0.1:${API_PORT:-18520}:3000"
+    environment:
+      <<: *app-env
+      SERVICE_NAME: api
+    depends_on: [db, redis, migrate]
+    labels:
+      course: docker-practice
+
+  worker:
+    image: week05-jobs:1.0
+    build: ../app
+    pull_policy: build
+    command: ["node", "src/worker.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker
+    depends_on: [db, redis]
+    labels:
+      course: docker-practice
+
+  migrate:
+    image: week05-jobs:1.0
+    build: ../app
+    pull_policy: build
+    command: ["node", "src/migrate.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: migrate
+    depends_on: [db]
+    labels:
+      course: docker-practice
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_DB: jobs
+      POSTGRES_PASSWORD: ${PGPASSWORD:?PGPASSWORD is not set - copy .env.example to .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    labels:
+      course: docker-practice
+
+  redis:
+    image: redis:8-alpine
+    labels:
+      course: docker-practice
+
+volumes:
+  pgdata:
+    labels:
+      course: docker-practice

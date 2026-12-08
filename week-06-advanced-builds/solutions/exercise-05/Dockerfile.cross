@@ -1,0 +1,16 @@
+# syntax=docker/dockerfile:1
+# Exercise 5 solution: cross-compile. The build stage always runs on the BUILDER's platform (native
+# speed), and Go produces a binary for the TARGET platform. Only the final stage is per-platform,
+# and it only copies files, so nothing executes under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
+# Set automatically by BuildKit for each platform in --platform, e.g. TARGETOS=linux TARGETARCH=arm64.
+ARG TARGETOS TARGETARCH
+WORKDIR /src
+COPY go.mod *.go ./
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags "-s -w" -o /out/hello .
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/hello /hello
+EXPOSE 8080
+ENTRYPOINT ["/hello"]

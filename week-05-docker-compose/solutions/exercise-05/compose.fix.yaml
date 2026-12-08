@@ -1,0 +1,6 @@
+# Exercise 5 solution override: mount the scaling-aware proxy configuration.
+#   docker compose -f compose.yaml -f ../../solutions/exercise-05/compose.fix.yaml up -d
+services:
+  proxy:
+    volumes: !override
+      - ../../solutions/exercise-05/default.conf.template:/etc/nginx/templates/default.conf.template:ro
