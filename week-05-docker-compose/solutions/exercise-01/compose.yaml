@@ -1,0 +1,105 @@
+# Exercise 1 solution: manual-stack.sh, translated line by line. Comments name the flag each line replaces.
+#   PGPASSWORD=change-me-local-only docker compose up -d --wait
+name: week05-translate
+
+x-app-env: &app-env                       # the repeated -e flags, written once
+  PGHOST: db
+  PGUSER: jobs
+  PGDATABASE: jobs
+  PGPASSWORD: ${PGPASSWORD:?set PGPASSWORD}
+  REDIS_URL: redis://redis:6379
+
+services:
+  db:                                     # --network-alias db: every service is resolvable by its service name
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_DB: jobs
+      POSTGRES_PASSWORD: ${PGPASSWORD:?set PGPASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql        # -v w5m-pgdata:/var/lib/postgresql
+    networks: [back]                      # --network w5m-back
+    healthcheck:                          # --health-cmd / --health-interval / --health-retries
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jobs", "-d", "jobs"]
+      interval: 2s
+      retries: 15
+    restart: unless-stopped               # --restart unless-stopped
+    labels:
+      course: docker-practice             # --label course=docker-practice
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 10
+    restart: unless-stopped
+    labels:
+      course: docker-practice
+
+  migrate:                                # docker run --rm ... node src/migrate.js, run after wait_healthy
+    image: week05-jobs:1.0
+    build: ../../exercises/app
+    pull_policy: build
+    command: ["node", "src/migrate.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: migrate
+    networks: [back]
+    depends_on:
+      db:
+        condition: service_healthy        # replaces the wait_healthy shell loop
+      redis:
+        condition: service_healthy
+    labels:
+      course: docker-practice
+
+  api:
+    image: week05-jobs:1.0
+    build: ../../exercises/app
+    pull_policy: build
+    environment:
+      <<: *app-env
+      SERVICE_NAME: api
+    ports:
+      - "127.0.0.1:18510:3000"            # -p 127.0.0.1:18510:3000
+    networks: [front, back]               # --network w5m-front + docker network connect w5m-back
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    labels:
+      course: docker-practice
+
+  worker:
+    image: week05-jobs:1.0
+    build: ../../exercises/app
+    pull_policy: build
+    command: ["node", "src/worker.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker
+      WORK_MS: "200"
+    networks: [back]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    labels:
+      course: docker-practice
+
+networks:
+  front:                                  # docker network create w5m-front
+    labels:
+      course: docker-practice
+  back:                                   # docker network create --internal w5m-back
+    internal: true
+    labels:
+      course: docker-practice
+
+volumes:
+  pgdata:                                 # docker volume create w5m-pgdata
+    labels:
+      course: docker-practice

@@ -1,0 +1,5 @@
+# Development overrides. Merged automatically by `docker compose` when no -f flag is given.
+services:
+  api:
+    environment:
+      LOG_LEVEL: debug

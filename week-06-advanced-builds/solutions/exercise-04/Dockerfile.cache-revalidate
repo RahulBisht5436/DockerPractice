@@ -1,0 +1,16 @@
+# syntax=docker/dockerfile:1
+# Exercise 4, for comparison: the same cache mount without --prefer-offline, so npm revalidates
+# every cached package with the registry before using it.
+FROM node:24-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    npm ci --omit=dev --no-audit --no-fund
+
+FROM node:24-alpine
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json server.js ./
+USER node
+CMD ["node", "server.js"]

@@ -1,0 +1,19 @@
+# syntax=docker/dockerfile:1
+# Exercise 4 solution: npm's download cache lives in a BuildKit cache mount, which persists between
+# builds on this builder but is never part of an image layer.
+FROM node:24-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+# sharing=locked: concurrent builds on the same builder wait instead of corrupting the cache.
+# --prefer-offline: use cached package data without revalidating each package with the registry.
+# No `npm cache clean`: the cache is not in the layer, and cleaning it would defeat the mount.
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    npm ci --omit=dev --no-audit --no-fund --prefer-offline
+
+FROM node:24-alpine
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json server.js ./
+USER node
+CMD ["node", "server.js"]

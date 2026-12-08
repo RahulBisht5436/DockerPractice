@@ -1,7 +1,7 @@
 # Course Plan - 8 Weeks of Docker
 
-This is the map for the whole course. Weeks 01 and 02 are written; this document fixes the scope of
-weeks 03 to 08 so that every forward reference in the earlier weeks ("Week 06 covers this") lands
+This is the map for the whole course. Weeks 01 to 06 are written; this document fixes the scope of
+every week so that every forward reference in the earlier weeks ("Week 07 covers this") lands
 somewhere real, and so that each week builds on artefacts produced by the one before.
 
 ## Design rules every week follows
@@ -46,8 +46,8 @@ does, rather than treating it as magic YAML.
 | 02 | [week-02-images-and-dockerfiles](week-02-images-and-dockerfiles/README.md) | Written |
 | 03 | [week-03-data-and-storage](week-03-data-and-storage/README.md) | Written |
 | 04 | [week-04-networking](week-04-networking/README.md) | Written |
-| 05 | `week-05-docker-compose` | Planned |
-| 06 | `week-06-advanced-builds` | Planned |
+| 05 | [week-05-docker-compose](week-05-docker-compose/README.md) | Written |
+| 06 | [week-06-advanced-builds](week-06-advanced-builds/README.md) | Written |
 | 07 | `week-07-production-and-security` | Planned |
 | 08 | `week-08-cicd-and-capstone` | Planned |
 

@@ -1,0 +1,105 @@
+# Exercise 2 solution: the starter stack with startup ordering fixed in BOTH places it has to be fixed.
+#   1. Compose gates startup on health (healthchecks + depends_on conditions).
+#   2. The application retries its first connection, because Compose ordering only applies to `up`.
+name: week05-startup
+
+x-app-env: &app-env
+  PGHOST: db
+  PGUSER: jobs
+  PGDATABASE: jobs
+  PGPASSWORD: ${PGPASSWORD:?PGPASSWORD is not set - copy .env.example to .env}
+  REDIS_URL: redis://redis:6379
+  DB_CONNECT_ATTEMPTS: ${DB_CONNECT_ATTEMPTS:-15}
+  DB_CONNECT_DELAY_MS: "1000"
+
+services:
+  api:
+    image: week05-jobs:1.0
+    build: ../../exercises/app
+    pull_policy: build
+    ports:
+      - "127.0.0.1:${API_PORT:-18520}:3000"
+    environment:
+      <<: *app-env
+      SERVICE_NAME: api
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    labels:
+      course: docker-practice
+
+  worker:
+    image: week05-jobs:1.0
+    build: ../../exercises/app
+    pull_policy: build
+    command: ["node", "src/worker.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    labels:
+      course: docker-practice
+
+  migrate:
+    image: week05-jobs:1.0
+    build: ../../exercises/app
+    pull_policy: build
+    command: ["node", "src/migrate.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: migrate
+    depends_on:
+      db:
+        condition: service_healthy
+    labels:
+      course: docker-practice
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_DB: jobs
+      POSTGRES_PASSWORD: ${PGPASSWORD:?PGPASSWORD is not set - copy .env.example to .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      # TCP, not the Unix socket: the temporary server used during first-time init listens on the
+      # socket only, so a socket check can pass before the real server accepts connections.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jobs", "-d", "jobs"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+    restart: unless-stopped
+    labels:
+      course: docker-practice
+
+  redis:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    labels:
+      course: docker-practice
+
+volumes:
+  pgdata:
+    labels:
+      course: docker-practice

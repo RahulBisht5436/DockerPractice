@@ -1,0 +1,23 @@
+# syntax=docker/dockerfile:1
+# Exercise 1 solution A, plus: remove the package managers from the runtime stage.
+# The app never runs npm, yarn or corepack in production, and npm's bundled dependencies are where
+# this image's vulnerability findings live. Deleting them in a later layer does NOT shrink the image
+# (the bytes stay in the base layer; Week 02), but the files are gone from the running filesystem,
+# so nothing can execute them and scanners stop reporting them.
+ARG NODE_IMAGE=node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+
+FROM ${NODE_IMAGE} AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+FROM ${NODE_IMAGE} AS runtime
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+           /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json server.js ./
+USER node
+EXPOSE 3000
+CMD ["node", "server.js"]

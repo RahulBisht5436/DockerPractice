@@ -93,4 +93,4 @@ Roughly 7 to 9 hours.
 ---
 
 Previous: [Week 03 - Data and Storage](../week-03-data-and-storage/README.md) |
-Next: Week 05 - Docker Compose (planned, see [COURSE-PLAN.md](../COURSE-PLAN.md#week-05---docker-compose))
+Next: [Week 05 - Docker Compose](../week-05-docker-compose/README.md)

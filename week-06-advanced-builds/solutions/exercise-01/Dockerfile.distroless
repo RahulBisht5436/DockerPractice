@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+# Exercise 1 solution B: build on Debian, run on distroless (no shell, no npm, no package manager,
+# non-root by default).
+# Build from week-06-advanced-builds/exercises:
+#   docker build -t week06-node:distroless -f ../solutions/exercise-01/Dockerfile.distroless node-app
+#
+# The build stage must use the same libc as the runtime (glibc, Debian), because native addons
+# compiled on musl would not load on distroless. This app has none, but the rule still applies.
+FROM node:24-bookworm-slim AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+FROM gcr.io/distroless/nodejs24-debian12:nonroot@sha256:14d42e2511532589a7c7e01a753667a74fcc96266e137e8125006b87b0c32d0a
+ARG APP_VERSION=0.0.0-dev
+ARG GIT_SHA=unknown
+ENV NODE_ENV=production \
+    APP_VERSION=${APP_VERSION} \
+    GIT_SHA=${GIT_SHA}
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json server.js ./
+EXPOSE 3000
+# The image's ENTRYPOINT is the node binary, so CMD is just the script.
+CMD ["server.js"]

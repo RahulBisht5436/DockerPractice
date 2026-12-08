@@ -10,8 +10,8 @@
 | 02 | [Images and Dockerfiles](week-02-images-and-dockerfiles/README.md) | Written |
 | 03 | [Data and Storage](week-03-data-and-storage/README.md) | Written |
 | 04 | [Networking](week-04-networking/README.md) | Written |
-| 05 | Docker Compose | Planned |
-| 06 | Advanced Builds: multi-stage, base images, multi-architecture | Planned |
+| 05 | [Docker Compose](week-05-docker-compose/README.md) | Written |
+| 06 | [Advanced Builds: multi-stage, base images, multi-architecture](week-06-advanced-builds/README.md) | Written |
 | 07 | Production Readiness and Security | Planned |
 | 08 | CI/CD and Capstone | Planned |
 

@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1
+# Exercise 1 solution A: multi-stage on the official Alpine image, pinned by digest.
+# Build from week-06-advanced-builds/exercises:
+#   docker build -t week06-node:alpine -f ../solutions/exercise-01/Dockerfile.alpine node-app
+#
+# node:24-alpine, resolved 2026-12-08. Renovate or Dependabot should own this line (concepts section 8).
+ARG NODE_IMAGE=node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+
+FROM ${NODE_IMAGE} AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+FROM ${NODE_IMAGE} AS runtime
+ARG APP_VERSION=0.0.0-dev
+ARG GIT_SHA=unknown
+ENV NODE_ENV=production \
+    APP_VERSION=${APP_VERSION} \
+    GIT_SHA=${GIT_SHA}
+WORKDIR /app
+# Only the installed production dependencies cross the stage boundary: no npm cache,
+# no lockfile tooling state, nothing written during the install except node_modules.
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json server.js ./
+USER node
+EXPOSE 3000
+LABEL org.opencontainers.image.title="week06-node" \
+      org.opencontainers.image.source="https://github.com/RahulBisht5436/DockerPractice" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+CMD ["node", "server.js"]

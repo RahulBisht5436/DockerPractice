@@ -1,0 +1,68 @@
+# Exercise 4 base file. The api is built from ./workdir, a scratch copy of ../app that
+# measure-reload.sh creates, so your experiments never modify the starter app.
+name: week05-dev
+
+services:
+  api:
+    image: week05-jobs-dev:1.0
+    build: ./workdir
+    pull_policy: build
+    environment:
+      PGHOST: db
+      PGUSER: jobs
+      PGDATABASE: jobs
+      PGPASSWORD: ${PGPASSWORD:-change-me-local-only}
+      REDIS_URL: redis://redis:6379
+      DB_CONNECT_ATTEMPTS: "15"
+      SERVICE_NAME: api
+    ports:
+      - "127.0.0.1:${API_PORT:-18540}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 1s
+      retries: 30
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    labels:
+      course: docker-practice
+
+  migrate:
+    image: week05-jobs-dev:1.0
+    build: ./workdir
+    pull_policy: build
+    command: ["node", "src/migrate.js"]
+    environment:
+      PGHOST: db
+      PGUSER: jobs
+      PGDATABASE: jobs
+      PGPASSWORD: ${PGPASSWORD:-change-me-local-only}
+    depends_on:
+      db:
+        condition: service_healthy
+    labels:
+      course: docker-practice
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_DB: jobs
+      POSTGRES_PASSWORD: ${PGPASSWORD:-change-me-local-only}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jobs", "-d", "jobs"]
+      interval: 2s
+      retries: 15
+    labels:
+      course: docker-practice
+
+  redis:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 10
+    labels:
+      course: docker-practice
