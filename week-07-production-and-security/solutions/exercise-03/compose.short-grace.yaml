@@ -1,0 +1,5 @@
+# Exercise 3 part D: the wrapper with a grace period shorter than the requests in flight.
+# Use together with compose.wrapper.yaml.
+services:
+  api:
+    stop_grace_period: 2s

@@ -1,0 +1,77 @@
+== A. running is not serving (base stack, no healthcheck) ==
+  GET / through the proxy, 5 s timeout: 000 after 5.008129s
+  docker compose ps: api=Up 7 seconds
+  State.Status:      running, restarts=0
+
+== B1. detect it: healthcheck added ==
+  healthcheck: ["CMD","wget","-q","-T","2","-O","/dev/null","http://127.0.0.1:3000/health"] interval=5s timeout=2s retries=3
+     2.0s  >>> SIGUSR2 sent: API wedged
+      0.7s  running health=healthy streak=0 restarts=0 exit=0 oom=false
+      9.6s  running health=healthy streak=1 restarts=0 exit=0 oom=false
+     17.5s  running health=healthy streak=2 restarts=0 exit=0 oom=false
+     24.4s  running health=unhealthy streak=3 restarts=0 exit=0 oom=false
+     31.5s  running health=unhealthy streak=4 restarts=0 exit=0 oom=false
+     38.2s  running health=unhealthy streak=5 restarts=0 exit=0 oom=false
+  last health log entry: -1 Health check exceeded timeout (2s): wget: download timed out
+
+== B2. liveness versus readiness during a database outage ==
+  +5.2s db stopped: api health=healthy, GET /ready -> 503, GET /health -> 200
+  +12.3s db stopped: api health=healthy, GET /ready -> 503, GET /health -> 200
+  +19.5s db stopped: api health=healthy, GET /ready -> 503, GET /health -> 200
+  +26.7s db stopped: api health=healthy, GET /ready -> 503, GET /health -> 200
+  db started again:     api health=healthy, GET /ready -> 200, restarts=0
+
+== C1. crash loop back-off: exit 3 immediately, --restart on-failure:6 ==
+  start 1 at +  0.00s
+  start 2 at +  0.30s   (waited 0.30s)
+  start 3 at +  0.60s   (waited 0.30s)
+  start 4 at +  1.20s   (waited 0.60s)
+  start 5 at +  2.10s   (waited 0.90s)
+  start 6 at +  3.80s   (waited 1.70s)
+  start 7 at +  7.20s   (waited 3.40s)
+  final: status=exited exit=3 restarts=6
+
+== C2. a process that crashes after 12 s of running, --restart always, observed for 75 s ==
+  start 1 at +  0.00s
+  start 2 at + 12.20s   (0.20s of back-off after the crash)
+  start 3 at + 24.50s   (0.30s of back-off after the crash)
+  start 4 at + 36.80s   (0.30s of back-off after the crash)
+  start 5 at + 49.10s   (0.30s of back-off after the crash)
+  start 6 at + 61.40s   (0.30s of back-off after the crash)
+  start 7 at + 73.70s   (0.30s of back-off after the crash)
+  restart count after 75 s: 6
+
+== D. stopping the API with 20 requests in flight ==
+-- graceful (exec form, node is PID 1)
+   processes: 1=MainThread 25=ps 
+   stop signal: SIGTERM, grace period: 12 s
+   stop took:   2.4 s
+   api exit:    0
+   clients saw: statuses {"200":20} errors {}
+   api log:
+     shutdown started: no new connections, draining in-flight requests inFlight:20 
+     shutdown complete drainedInMs:418 
+-- sh -c wrapper
+   processes: 1=sh 8=MainThread 26=ps 
+   stop signal: SIGTERM, grace period: 12 s
+   stop took:   13.4 s
+   api exit:    137
+   clients saw: statuses {"200":20} errors {}
+   api log:
+     (nothing: the API never logged a shutdown)
+-- sh -c wrapper + init=true
+   processes: 1=docker-init 7=sh 9=MainThread 27=ps 
+   stop signal: SIGTERM, grace period: 12 s
+   stop took:   1.2 s
+   api exit:    143
+   clients saw: statuses {} errors {"ECONNRESET":20}
+   api log:
+     (nothing: the API never logged a shutdown)
+-- sh -c wrapper + stop_grace_period 2s
+   processes: 1=sh 8=MainThread 26=ps 
+   stop signal: SIGTERM, grace period: 2 s
+   stop took:   3.2 s
+   api exit:    137
+   clients saw: statuses {"200":20} errors {}
+   api log:
+     (nothing: the API never logged a shutdown)

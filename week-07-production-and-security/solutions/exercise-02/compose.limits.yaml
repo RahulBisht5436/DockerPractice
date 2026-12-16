@@ -1,0 +1,72 @@
+# Exercise 2 solution: limits sized from measured usage, plus log rotation.
+#   docker compose -f ../stack/compose.yaml -f ../solutions/exercise-01/compose.hardened.yaml \
+#                  -f compose.limits.yaml up -d --wait
+#
+# Sizing rule used here: memory limit about twice the measured peak under load, rounded up; the
+# application's own ceiling (V8 heap, Redis maxmemory) set inside that limit, so the application
+# fails in a way it can report before the kernel kills it. memswap_limit equal to mem_limit means no
+# swap: a container that is out of memory dies quickly instead of thrashing.
+x-logging: &logging
+  logging:
+    driver: local                  # compressed, rotated; `docker logs` and `docker compose logs` still work
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  api:
+    <<: *logging
+    mem_limit: 128m                # measured peak 56 MiB (POST /jobs at concurrency 20)
+    memswap_limit: 128m
+    cpus: 1.0
+    pids_limit: 64                 # measured 11
+    environment:
+      # Below 512 MB, Node's default heap ceiling (259 MB) is larger than the container limit, so the
+      # kernel would OOM-kill the process (exit 137) before V8 could report heap exhaustion.
+      NODE_OPTIONS: --max-old-space-size=64
+
+  worker:
+    <<: *logging
+    mem_limit: 96m                 # measured peak 24 MiB
+    memswap_limit: 96m
+    cpus: 0.5
+    pids_limit: 64
+    environment:
+      NODE_OPTIONS: --max-old-space-size=48
+
+  migrate:
+    <<: *logging
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.5
+    pids_limit: 64
+    environment:
+      NODE_OPTIONS: --max-old-space-size=48
+
+  db:
+    <<: *logging
+    # Sized from configuration, not from observation: an idle Postgres used 42 MiB, but it is allowed
+    # to grow to shared_buffers (128 MB by default) plus work_mem per sort per connection. An OOM kill
+    # of any backend makes Postgres restart every connection, so this limit is deliberately generous.
+    mem_limit: 512m
+    memswap_limit: 512m
+    shm_size: 128m                 # parallel query uses /dev/shm; Docker's default is 64 MB
+    cpus: 1.0
+    pids_limit: 128                # one process per connection, plus background workers
+
+  redis:
+    <<: *logging
+    # Redis's own ceiling sits inside the container limit. noeviction makes writes fail with an error
+    # when it is full; an eviction policy would silently delete queued jobs.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "96mb", "--maxmemory-policy", "noeviction"]
+    mem_limit: 160m                # measured 8 MiB idle; the queue backlog decides real usage
+    memswap_limit: 160m
+    cpus: 0.5
+    pids_limit: 32
+
+  proxy:
+    <<: *logging
+    mem_limit: 64m                 # measured 15 MiB
+    memswap_limit: 64m
+    cpus: 0.5
+    pids_limit: 64                 # `worker_processes auto` starts one worker per host CPU: 21 processes on 20 CPUs

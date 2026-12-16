@@ -1,0 +1,62 @@
+== A. the base stack ==
+== who is the API running as ==
+  uid=1000 gid=1000
+  CapEff:	0000000000000000
+  NoNewPrivs:	0
+== attacker actions from inside the API container ==
+  1. modify the application code (/app/src/api.js)           blocked
+  2. plant a file in the home directory                      ALLOWED
+  3. write a payload to /tmp and execute it                  ALLOWED
+  4. reach the internet (download or exfiltrate)             ALLOWED
+  5. read the database password from the environment         ALLOWED
+  6. (root) add a user to /etc/passwd                        ALLOWED
+  7. (root) plant a binary in /usr/local/bin                 ALLOWED
+  8. (root) take ownership of a file (CAP_CHOWN)             ALLOWED
+  9. (root) read another user's 0600 file (CAP_DAC_OVERRIDE) ALLOWED
+  10. (root) create a device node (CAP_MKNOD)                ALLOWED
+  11. (root) open a raw packet socket (CAP_NET_RAW)          ALLOWED
+
+== B. the hardened stack ==
+api: Up 2 seconds
+db: Up 8 seconds (healthy)
+proxy: Up 1 second
+redis: Up 8 seconds (healthy)
+worker: Up 2 seconds
+== who is the API running as ==
+  uid=1000 gid=1000
+  CapEff:	0000000000000000
+  NoNewPrivs:	1
+== attacker actions from inside the API container ==
+  1. modify the application code (/app/src/api.js)           blocked
+  2. plant a file in the home directory                      blocked
+  3. write a payload to /tmp and execute it                  blocked
+  4. reach the internet (download or exfiltrate)             blocked
+  5. read the database password from the environment         ALLOWED
+  6. (root) add a user to /etc/passwd                        blocked
+  7. (root) plant a binary in /usr/local/bin                 blocked
+  8. (root) take ownership of a file (CAP_CHOWN)             blocked
+  9. (root) read another user's 0600 file (CAP_DAC_OVERRIDE) blocked
+  10. (root) create a device node (CAP_MKNOD)                blocked
+  11. (root) open a raw packet socket (CAP_NET_RAW)          blocked
+  smoke test through the proxy:
+    GET /ready -> {"ready":true,"checks":{"redis":"ok","postgres":"ok"}}
+    POST /jobs -> {"id":"2","status":"queued","created_at":"2026-12-16T10:41:1...
+
+== C. per-service audit ==
+  proxy: user=101:101 readonly=true capdrop=[ALL] secopt=[no-new-privileges:true]
+  api: user=node readonly=true capdrop=[ALL] secopt=[no-new-privileges:true]
+  worker: user=node readonly=true capdrop=[ALL] secopt=[no-new-privileges:true]
+  db: user=70:70 readonly=true capdrop=[ALL] secopt=[no-new-privileges:true]
+  redis: user=999:1000 readonly=true capdrop=[ALL] secopt=[no-new-privileges:true]
+
+== D. no-new-privileges and setuid (sudo-demo) ==
+  default:                  uid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)
+  --cap-drop ALL:           sudo: unable to change to root gid: Operation not permitted
+  --cap-drop ALL, then write /etc/passwd as that root:
+                            sudo: unable to change to root gid: Operation not permitted
+  no-new-privileges:        sudo: The "no new privileges" flag is set, which prevents sudo from running as root.
+
+== E. the Docker socket is root on the host ==
+  a container that can only talk to the socket starts a privileged sibling that reads the host's files:
+    host /etc/shadow first line: root:<redacted>
+    host kernel: 6.18.33.2-microsoft-standard-WSL2

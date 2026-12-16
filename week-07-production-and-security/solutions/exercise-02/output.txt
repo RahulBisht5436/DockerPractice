@@ -1,0 +1,79 @@
+== A. measured usage, hardened stack, no limits ==
+level                           api-MiB  api-CPU%   worker-MiB worker-CPU%      rps   p99-ms   errors
+idle                               44.9         0         44.8        0.06
+GET / c=10                         28.3     51.36         23.6        3.07  19654.2      1.2     none
+GET / c=50                         29.4     55.27         20.8        0.03  19897.2      5.3     none
+GET /jobs c=20                     55.6    107.01         21.1        0.01   8657.4        4     none
+POST /jobs c=20                    56.3     55.67         23.2        0.92   2460.7     13.2     none
+  other services, after the load:
+week07-db-1: 54.85MiB / 7.602GiB, 15 processes
+week07-proxy-1: 14.97MiB / 7.602GiB, 21 processes
+week07-redis-1: 7.578MiB / 7.602GiB, 6 processes
+
+== B. four ways to run out of memory ==
+== 1. Buffers (off-heap), --memory 128m
+   flags:     --memory 128m
+   first:     mode=buffer step=16MB v8-heap-limit=259MB
+   last line: step=14 allocated~224MB rss=155MB heapUsed=4MB external=226MB
+   stderr:    
+   result:    exit=137 OOMKilled=true, survived 3.8 s
+== 2. Buffers (off-heap), --memory 128m --memory-swap 128m
+   flags:     --memory 128m --memory-swap 128m
+   first:     mode=buffer step=16MB v8-heap-limit=259MB
+   last line: step=7 allocated~112MB rss=163MB heapUsed=4MB external=114MB
+   stderr:    
+   result:    exit=137 OOMKilled=true, survived 2.4 s
+== 3. JS heap, --memory 128m --memory-swap 128m
+   flags:     --memory 128m --memory-swap 128m
+   first:     mode=heap step=8MB v8-heap-limit=259MB
+   last line: step=32 allocated~256MB rss=170MB heapUsed=110MB external=2MB
+   stderr:    
+   result:    exit=137 OOMKilled=true, survived 7.4 s
+== 4. JS heap, --max-old-space-size=64 under the same limit
+   flags:     --memory 128m --memory-swap 128m
+   first:     mode=heap step=8MB v8-heap-limit=67MB
+   last line: step=17 allocated~136MB rss=120MB heapUsed=62MB external=2MB
+   stderr:    FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory
+   result:    exit=139 OOMKilled=false, survived 11.9 s
+
+== C. Node's default heap ceiling versus the container limit ==
+  limit 64m    -> V8 heap ceiling 259 MB
+  limit 128m   -> V8 heap ceiling 259 MB
+  limit 256m   -> V8 heap ceiling 259 MB
+  limit 512m   -> V8 heap ceiling 259 MB
+  limit 1g     -> V8 heap ceiling 560 MB
+  limit 2g     -> V8 heap ceiling 1120 MB
+
+== D. an OOM kill of a process that is not PID 1 ==
+  memhog (inside the api container) exited with 137
+  api container: status=running OOMKilled=true restarts=0
+  API still serving: {"status":"ok"}
+  kernel's record:   low 0 high 0 max 0 oom 3711 oom_kill 1 oom_group_kill 0 
+
+== E. PID limit ==
+  --pids-limit 32: node alone: 7 tasks; started 25 of 100 children; 75 failed (EAGAIN); pids.current=32 pids.max=32
+  no limit:        node alone: 7 tasks; started 100 of 100 children; 0 failed (no error); pids.current=107 pids.max=max
+
+== F. log retention ==
+daemon default log driver: json-file
+  json-file, no options (the default)          kept   20.0 MB, oldest line kept: 0
+  json-file, max-size=1m, max-file=3           kept    1.8 MB, oldest line kept: 182490
+  local, no options                            kept   20.0 MB, oldest line kept: 0
+  local, max-size=1m, max-file=3               kept    1.9 MB, oldest line kept: 181125
+  none                                         kept nothing readable: configured logging driver does not support reading
+
+== G. the limits override applied ==
+  proxy: memory=67108864 swap=67108864 nanocpus=500000000 pids=64 log=local map[max-file:3 max-size:10m]
+  api: memory=134217728 swap=134217728 nanocpus=1000000000 pids=64 log=local map[max-file:3 max-size:10m]
+  worker: memory=100663296 swap=100663296 nanocpus=500000000 pids=64 log=local map[max-file:3 max-size:10m]
+  db: memory=536870912 swap=536870912 nanocpus=1000000000 pids=128 log=local map[max-file:3 max-size:10m]
+  redis: memory=167772160 swap=167772160 nanocpus=500000000 pids=32 log=local map[max-file:3 max-size:10m]
+  api heap ceiling: 67 MB
+  redis maxmemory:  100663296 bytes, policy noeviction
+  measured again, with limits:
+level                           api-MiB  api-CPU%   worker-MiB worker-CPU%      rps   p99-ms   errors
+idle                               20.4         0         20.9        0.01
+GET / c=10                         25.7     55.28         20.9        0.01    20125      1.2     none
+GET / c=50                         26.6     54.31         20.8        0.01  19241.4      5.3     none
+GET /jobs c=20                     32.9     74.99         20.8        0.01   4767.8     43.2     none
+POST /jobs c=20                    34.5     69.80         23.2        1.07   3048.9      9.5     none
