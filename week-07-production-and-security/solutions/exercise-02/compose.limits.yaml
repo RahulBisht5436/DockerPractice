@@ -1,0 +1,90 @@
+# Exercise 2 solution: limits sized from measured usage, plus log rotation.
+#   docker compose -f ../stack/compose.yaml -f ../solutions/exercise-01/compose.hardened.yaml \
+#                  -f compose.limits.yaml up -d --wait
+#
+# Sizing rules used here:
+#   Memory: about twice the measured peak under load, rounded up. The application's own ceiling (V8
+#     heap, Redis maxmemory) is set *inside* the container limit, so the application fails in a way it
+#     can report before the kernel kills it silently.
+#   memswap_limit = mem_limit means no swap: a container that is out of memory dies quickly instead
+#     of thrashing, and the memory limit means what it says.
+#   CPU: the measured peak plus headroom, then verified with cpu.stat. A limit that throttles in most
+#     scheduling periods is too low, however idle the host looks.
+#   PIDs: enough for the measured process count plus room for `docker exec`, never "unlimited".
+x-logging: &logging
+  logging:
+    driver: local                  # compressed, rotated; `docker logs` and `docker compose logs` still work
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  api:
+    <<: *logging
+    mem_limit: 128m                # measured peak 56 MiB (POST /jobs at concurrency 20)
+    memswap_limit: 128m
+    # Measured peak 108 %: a single-threaded Node process is not a one-CPU process, because garbage
+    # collection and the libuv thread pool run alongside the event loop. At cpus=1.0 the kernel
+    # throttled this container in 25 % of scheduling periods; at 2.0, in none of them.
+    cpus: 2.0
+    pids_limit: 64                 # measured 7 tasks for node itself
+    environment:
+      # Below 512 MB, Node's default heap ceiling (259 MB) is larger than the container limit, so the
+      # kernel would OOM-kill the process (exit 137) before V8 could report heap exhaustion.
+      NODE_OPTIONS: --max-old-space-size=64
+
+  worker:
+    <<: *logging
+    mem_limit: 96m                 # measured peak 25 MiB
+    memswap_limit: 96m
+    cpus: 0.5                      # measured peak 2 %; it sleeps WORK_MS per job by design
+    pids_limit: 64
+    environment:
+      NODE_OPTIONS: --max-old-space-size=48
+
+  migrate:
+    <<: *logging
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.5
+    pids_limit: 64
+    environment:
+      NODE_OPTIONS: --max-old-space-size=48
+
+  db:
+    <<: *logging
+    # Sized from configuration, not from observation: this Postgres used 51 MiB, but it is allowed to
+    # grow to shared_buffers (128 MB by default) plus work_mem per sort per connection. An OOM kill of
+    # any backend makes Postgres restart every connection, so this limit is deliberately generous.
+    mem_limit: 512m
+    memswap_limit: 512m
+    shm_size: 128m                 # parallel query uses /dev/shm; Docker's default is 64 MB
+    # The database is what the CPU limit actually binds on here. At cpus=1.0 it was throttled in 80 %
+    # of periods and GET /jobs ran at 569 rps; at 2.0 it was not throttled at all and the same query
+    # over the same 8,461 rows ran at 840 rps.
+    cpus: 2.0
+    pids_limit: 128                # one process per connection, plus background workers
+
+  redis:
+    <<: *logging
+    # Redis's own ceiling sits inside the container limit. noeviction makes writes fail with an error
+    # when it is full; an eviction policy would silently delete queued jobs.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "96mb", "--maxmemory-policy", "noeviction"]
+    mem_limit: 160m                # measured 6 MiB idle; the queue backlog decides real usage
+    memswap_limit: 160m
+    cpus: 0.5
+    pids_limit: 32
+
+  proxy:
+    <<: *logging
+    # `worker_processes auto` counts the *host's* CPUs, not the container's CPU limit: 13 processes on
+    # this 12-CPU machine, and 65 on a 64-core server, all sharing half a CPU. Pin it, or the same
+    # pids_limit that is generous on a laptop refuses to start nginx in production. See nginx.conf for
+    # why this is a mounted file rather than `nginx -g` or the image's autotune variable.
+    # Paths are relative to the project directory, which is the directory of the first -f file.
+    volumes:
+      - ../../solutions/exercise-02/nginx.conf:/etc/nginx/nginx.conf:ro
+    mem_limit: 64m                 # measured 10 MiB
+    memswap_limit: 64m
+    cpus: 0.5
+    pids_limit: 32

@@ -1,0 +1,30 @@
+# Exercise 3 solution: detect "running but not serving", and stop cleanly.
+#   docker compose -f ../stack/compose.yaml [-f hardened] [-f limits] -f compose.health.yaml up -d --wait
+#
+# Worst case from wedge to `unhealthy` = retries x (interval + timeout) = 3 x (5 + 2) = 21 s, because
+# Docker starts the next check `interval` after the previous one *finishes*, and a hung check takes the
+# full timeout to finish.
+services:
+  api:
+    healthcheck:
+      # Liveness, not readiness: /health checks only that this process answers. /ready also checks
+      # Postgres and Redis, and a database outage must not mark every API container as dead.
+      # wget is BusyBox, already in the image: a few hundred KB per check, where `node healthcheck.js`
+      # would start a second Node process inside the container's memory and PID limits every 5 s.
+      test: ["CMD", "wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 5s
+      timeout: 2s
+      retries: 3
+      start_period: 15s            # time to connect to Postgres with retries; failures here do not count
+      start_interval: 1s           # check every second during start_period, so `up --wait` returns quickly
+    # The app drains in-flight requests and exits within SHUTDOWN_TIMEOUT_MS (8 s). The grace period
+    # must be longer than that, or SIGKILL interrupts the drain.
+    stop_grace_period: 12s
+
+  worker:
+    stop_grace_period: 12s
+
+  proxy:
+    depends_on: !override
+      api:
+        condition: service_healthy

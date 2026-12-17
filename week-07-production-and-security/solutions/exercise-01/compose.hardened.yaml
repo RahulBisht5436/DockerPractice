@@ -1,0 +1,45 @@
+# Exercise 1 solution: harden every service without changing an image.
+#   docker compose -f ../stack/compose.yaml -f compose.hardened.yaml up -d --wait
+x-hardened: &hardened
+  read_only: true                          # the image filesystem cannot be changed at run time
+  cap_drop: [ALL]                          # even UID 0 gets no kernel privileges
+  security_opt: ["no-new-privileges:true"] # setuid binaries and file capabilities cannot raise privileges
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=16m # scratch space that cannot hold an executable payload
+
+services:
+  api:
+    <<: *hardened
+    networks: !override [back]             # no route to the internet: nothing to download, nowhere to exfiltrate
+
+  worker:
+    <<: *hardened
+    networks: !override [back]
+
+  migrate:
+    <<: *hardened
+    networks: !override [back]
+
+  proxy:
+    <<: *hardened
+    # The image starts nginx as root so that the workers can switch to `nginx`; that needs CAP_SETUID
+    # and CAP_SETGID. Running the whole server as the nginx user on port 8080 needs no capability.
+    user: "101:101"
+    networks: [front, back]                # appended to the base [front]: the proxy alone bridges the tiers
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      - /var/cache/nginx:rw,noexec,nosuid,nodev,size=32m,uid=101,gid=101
+      - /run:rw,noexec,nosuid,nodev,size=1m,uid=101,gid=101
+
+  db:
+    <<: *hardened
+    # As root, the entrypoint chowns the data directory and then drops to `postgres`, which needs
+    # CAP_CHOWN, CAP_SETUID and friends. Started as postgres (UID 70 on Alpine), it needs none.
+    user: "70:70"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      - /var/run/postgresql:rw,noexec,nosuid,nodev,size=1m,uid=70,gid=70
+
+  redis:
+    <<: *hardened
+    user: "999:1000"                       # the image's redis user; /data in the volume is already theirs

@@ -1,0 +1,29 @@
+# hadolint configuration for the Week 08 pipeline.
+#
+# Three rules are raised from warning to error, because all three have bitten this course already:
+#   DL3006  base image not tagged      - Week 06: a floating tag is not reproducible
+#   DL3007  base image tagged `latest` - the same problem, spelled differently
+#   DL3002  last user is root          - Week 07: the first probe that succeeds
+#
+# Severity overrides are not cosmetic here. `failure-threshold: warning` means warnings already
+# fail the gate, so raising these to `error` is about the review conversation: an error is not
+# something a reviewer waves through at 5pm.
+#
+# Nothing is globally ignored. An exception belongs next to the line that needs it, as an inline
+# `# hadolint ignore=DLxxxx` comment with a reason, so a reviewer sees it in the diff.
+
+failure-threshold: warning
+
+override:
+  error:
+    - DL3006   # Always tag the version of an image explicitly
+    - DL3007   # Do not use the `latest` tag
+    - DL3002   # Last USER should not be root
+  warning:
+    - DL3008   # Pin versions in apt-get install
+    - DL3018   # Pin versions in apk add
+    - DL3059   # Multiple consecutive RUN instructions
+
+trustedRegistries:
+  - docker.io
+  - ghcr.io

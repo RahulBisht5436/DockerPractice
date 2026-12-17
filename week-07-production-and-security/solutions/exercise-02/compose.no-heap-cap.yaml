@@ -1,0 +1,7 @@
+# Part I only: the limits stack with the V8 heap ceiling removed, so that the cost of
+# `--max-old-space-size=64` can be measured on its own. Not a configuration to run: a 128 MB
+# container whose runtime believes it may use 259 MB is exactly what part B case 3 kills.
+services:
+  api:
+    environment:
+      NODE_OPTIONS: !reset null

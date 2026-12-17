@@ -1,0 +1,5 @@
+# Exercise 3 part D: the same wrapper, with Docker's init (tini) as PID 1. Use together with
+# compose.wrapper.yaml. Whether this helps is what the exercise measures.
+services:
+  api:
+    init: true

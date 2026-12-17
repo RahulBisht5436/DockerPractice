@@ -1,0 +1,7 @@
+# The smallest possible broken artifact: the real image, with one hardening decision reverted.
+#
+# Used to prove the test gate works. A gate that has only ever passed has not been tested, and this
+# is the cheapest way to test it - two lines, no duplicated build logic, and the only difference
+# from the real image is the one the assertion is about.
+FROM week08-jobs:ci
+USER root

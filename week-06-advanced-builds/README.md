@@ -98,5 +98,4 @@ Roughly 8 to 10 hours.
 ---
 
 Previous: [Week 05 - Docker Compose](../week-05-docker-compose/README.md) |
-Next: Week 07 - Production Readiness and Security (planned, see
-[COURSE-PLAN.md](../COURSE-PLAN.md#week-07---production-readiness-and-security))
+Next: [Week 07 - Production Readiness and Security](../week-07-production-and-security/README.md)

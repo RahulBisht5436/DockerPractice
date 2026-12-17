@@ -1,0 +1,13 @@
+node_modules
+npm-debug.log
+.git
+.env
+*.md
+Dockerfile
+.dockerignore
+# Nothing matching these lives in this directory today. They are here because `COPY . .` copies
+# whatever is in the context on the day someone runs it, and a credential arriving in a build
+# layer is not a mistake you can take back - the layer is already in the registry.
+secrets
+*.key
+*.pem

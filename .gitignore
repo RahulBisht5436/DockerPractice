@@ -23,6 +23,7 @@ target/
 secrets/
 *.pem
 *.key
+.keys/
 
 # Docker local state
 .docker/

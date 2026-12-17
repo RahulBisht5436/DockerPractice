@@ -1,0 +1,100 @@
+# The stack the test gate runs the candidate image against.
+#
+# Deliberately not the Week 07 stack: a test stack should be disposable, isolated (its own project
+# name, its own port, no named volumes) and take its image from outside, so the same file can test
+# a locally built tag or a digest pulled from a registry.
+name: week08-test
+
+x-app: &app
+  image: ${TEST_IMAGE:?TEST_IMAGE is not set}
+  networks: [back]
+  labels:
+    course: docker-practice
+  environment: &app-env
+    PGHOST: db
+    PGUSER: jobs
+    PGDATABASE: jobs
+    PGPASSWORD: test-only-not-a-secret
+    REDIS_URL: redis://redis:6379
+    LOG_LEVEL: warn
+    DB_CONNECT_ATTEMPTS: "20"
+
+services:
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:${TEST_PORT:-18800}:3000"
+    environment:
+      <<: *app-env
+      SERVICE_NAME: api
+    healthcheck:
+      test: ["CMD", "node", "src/healthcheck.js"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+      start_period: 5s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: ["node", "src/worker.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker
+      WORK_MS: "50"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  migrate:
+    <<: *app
+    command: ["node", "src/migrate.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: migrate
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_DB: jobs
+      POSTGRES_PASSWORD: test-only-not-a-secret
+    # tmpfs, not a volume: the test database must be empty on every run, and nothing should survive
+    # a failed test to be inherited by the next one.
+    tmpfs:
+      - /var/lib/postgresql
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jobs", "-d", "jobs"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+      start_period: 3s
+    labels:
+      course: docker-practice
+
+  redis:
+    image: redis:8-alpine
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+    labels:
+      course: docker-practice
+
+networks:
+  back:
+    labels:
+      course: docker-practice

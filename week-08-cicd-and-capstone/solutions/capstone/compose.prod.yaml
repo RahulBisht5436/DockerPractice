@@ -1,0 +1,249 @@
+# The capstone stack: eight weeks of this course in one file.
+#
+#   APP_IMAGE=127.0.0.1:5000/jobs@sha256:... docker compose -f compose.prod.yaml up -d --wait
+#
+# This is deliberately ONE file rather than Week 07's base-plus-four-overrides. Overrides are the
+# right tool while you are learning what each control does - you can add and remove one and measure
+# the difference. They are the wrong tool for the artifact you deploy, because the thing that
+# actually runs exists only as the output of a five-file merge that nobody reads. Production
+# configuration should be readable in one pass, and `docker compose config` should be a formality.
+#
+# Two things from Week 07's base file are deliberately gone:
+#   - `build:`. A deployment builds nothing. The image is named by digest and must already exist.
+#   - `PGPASSWORD` in the environment. The base file's `${PGPASSWORD:?}` forced the variable to
+#     exist even after exercise 4 moved the real value into a file; here the coupling is removed
+#     outright, which is the cleanup that exercise 4's notes said belonged to Week 08.
+name: week08-capstone
+
+secrets:
+  db_password:
+    file: ./secrets/db_password.txt
+
+x-app: &app
+  # Row 8. No tag anywhere in this file. The pipeline resolves a tag to a digest once, verifies the
+  # signature against that digest, and passes it here. Exercise 4 measured what the alternative
+  # costs: a re-pointed tag silently changes what `docker compose up -d` runs.
+  image: ${APP_IMAGE:?APP_IMAGE is not set - deploy by digest, not by tag}
+  networks: [back]
+  labels:
+    course: docker-practice
+  restart: unless-stopped
+
+x-app-env: &app-env
+  PGHOST: db
+  PGUSER: jobs
+  PGDATABASE: jobs
+  PGPASSWORD_FILE: /run/secrets/db_password
+  REDIS_URL: redis://redis:6379
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DB_CONNECT_ATTEMPTS: "20"
+
+# Row 7, the part that is identical for every service. Each service still has to declare `user:`
+# and its own writable paths, because those are specific to the image.
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+# Row 7, log rotation. The default `json-file` driver does not rotate at all: one chatty container
+# fills the host disk and takes every other container with it.
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  # Row 4. The only published port in the stack, bound to 127.0.0.1 so it is not reachable from the
+  # network. The proxy is the only service on both tiers.
+  proxy:
+    image: nginx:1.29-alpine
+    <<: *hardened
+    user: "101:101"            # nginx. As root the image needs CAP_SETUID/CAP_SETGID to drop privileges
+    ports:
+      - "127.0.0.1:${PROXY_PORT:-18910}:8080"
+    volumes:
+      - ../../../week-07-production-and-security/exercises/stack/proxy/default.conf:/etc/nginx/conf.d/default.conf:ro
+      # `worker_processes auto` counts the HOST's CPUs, not the container limit - 13 processes on a
+      # 12-CPU laptop, 65 on a 64-core server, all sharing half a CPU and all counted against
+      # pids_limit. Week 07 exercise 2 measured it; this file pins it.
+      - ../../../week-07-production-and-security/solutions/exercise-02/nginx.conf:/etc/nginx/nginx.conf:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      - /var/cache/nginx:rw,noexec,nosuid,nodev,size=32m,uid=101,gid=101
+      - /run:rw,noexec,nosuid,nodev,size=1m,uid=101,gid=101
+    networks: [front, back]
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.5
+    pids_limit: 32
+    logging: *logging
+    depends_on:
+      api:
+        condition: service_healthy
+    labels:
+      course: docker-practice
+    restart: unless-stopped
+
+  api:
+    <<: [*app, *hardened]
+    user: "1000:1000"          # node. The image sets this too; stating it here makes row 7 checkable
+    secrets: [db_password]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: api
+      # Below a 512 MB limit, V8's default heap ceiling (259 MB) is larger than the cgroup limit, so
+      # the kernel OOM-kills the process (exit 137) before V8 can report heap exhaustion. Keep the
+      # application's own ceiling inside the container's.
+      NODE_OPTIONS: --max-old-space-size=64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    mem_limit: 128m            # measured peak 56 MiB under load
+    memswap_limit: 128m        # = mem_limit, so there is no swap to thrash in
+    cpus: 2.0                  # at 1.0 the kernel throttled this container in 25% of periods
+    pids_limit: 64
+    logging: *logging
+    healthcheck:
+      # Liveness, not readiness: a database outage must not mark every API container as dead.
+      # BusyBox wget, already in the image - `node healthcheck.js` would start a second Node process
+      # inside this container's memory and PID limits every five seconds.
+      test: ["CMD", "wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 5s
+      timeout: 2s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+    stop_grace_period: 12s     # longer than the app's own 8 s drain, or SIGKILL interrupts it
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: [*app, *hardened]
+    user: "1000:1000"
+    command: ["node", "src/worker.js"]
+    secrets: [db_password]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker
+      WORK_MS: ${WORK_MS:-200}
+      NODE_OPTIONS: --max-old-space-size=48
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.5
+    pids_limit: 64
+    logging: *logging
+    stop_grace_period: 12s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Row 5. A one-shot job, not a service. `service_completed_successfully` is what makes
+  # `up -d --wait` a single command rather than a command plus a sleep plus hope.
+  migrate:
+    <<: [*app, *hardened]
+    user: "1000:1000"
+    command: ["node", "src/migrate.js"]
+    secrets: [db_password]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: migrate
+      NODE_OPTIONS: --max-old-space-size=48
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.5
+    pids_limit: 64
+    logging: *logging
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18-alpine
+    <<: *hardened
+    user: "70:70"              # postgres on Alpine. As root the entrypoint chowns and drops, needing CAP_CHOWN
+    secrets: [db_password]
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_DB: jobs
+      # Row 7. The entrypoint reads the file and strips one trailing newline. Nothing in
+      # `docker compose config`, `docker inspect` or the process environment holds the password.
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    volumes:
+      - pgdata:/var/lib/postgresql   # row 3: the data outlives `down`
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      - /var/run/postgresql:rw,noexec,nosuid,nodev,size=1m,uid=70,gid=70
+    networks: [back]
+    # Sized from configuration, not observation: this Postgres used 51 MiB, but may grow to
+    # shared_buffers plus work_mem per sort per connection. An OOM kill of one backend makes
+    # Postgres reset every connection, so this limit is deliberately generous.
+    mem_limit: 512m
+    memswap_limit: 512m
+    shm_size: 128m             # parallel query uses /dev/shm; Docker's default 64 MB is too small
+    cpus: 2.0
+    pids_limit: 128            # one process per connection, plus background workers
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jobs", "-d", "jobs"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    labels:
+      course: docker-practice
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    <<: *hardened
+    user: "999:1000"
+    # Redis's own ceiling sits inside the container limit, and `noeviction` makes writes fail with
+    # an error when it is full. An eviction policy would silently delete queued jobs.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "96mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    networks: [back]
+    mem_limit: 160m
+    memswap_limit: 160m
+    cpus: 0.5
+    pids_limit: 32
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+    labels:
+      course: docker-practice
+    restart: unless-stopped
+
+networks:
+  front:
+    labels:
+      course: docker-practice
+  # Row 4. `internal: true` removes the gateway, so nothing on this network can reach the internet
+  # and nothing outside can reach it. The database and Redis are only here.
+  back:
+    internal: true
+    labels:
+      course: docker-practice
+
+volumes:
+  pgdata:
+    labels:
+      course: docker-practice
+  redisdata:
+    labels:
+      course: docker-practice

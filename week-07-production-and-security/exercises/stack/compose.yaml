@@ -1,0 +1,140 @@
+# Week 07 base stack: the Week 05 reference stack, running the Week 07 image. It works, and it is not
+# production-ready: no resource limits, no healthcheck on the API, the database password in
+# `environment:`, default capabilities, writable root filesystems, and logs that are never rotated.
+# Every exercise this week layers an override file on top of this one; none of them edits it.
+#   cp .env.example .env && docker compose up -d --wait
+name: week07
+
+# One image, several roles. Only `api` declares `build:`; Compose builds every buildable service
+# before it creates any container, so the others are guaranteed to find the tag. Giving all four
+# services the same `build:` makes Compose build one tag four times in parallel, which fails with
+# `image "week07-jobs:1.0": already exists` on the containerd image store.
+x-app: &app
+  image: week07-jobs:1.0
+  networks: [front, back]
+  labels:
+    course: docker-practice
+  restart: unless-stopped
+
+x-app-env: &app-env
+  PGHOST: db
+  PGUSER: jobs
+  PGDATABASE: jobs
+  PGPASSWORD: ${PGPASSWORD:?PGPASSWORD is not set - copy .env.example to .env}
+  REDIS_URL: redis://redis:6379
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DB_CONNECT_ATTEMPTS: "15"
+
+services:
+  proxy:
+    image: nginx:1.29-alpine
+    ports:
+      - "127.0.0.1:${PROXY_PORT:-18700}:8080"
+    volumes:
+      - ./proxy/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [front]
+    depends_on: [api]
+    labels:
+      course: docker-practice
+    restart: unless-stopped
+
+  api:
+    <<: *app
+    # Compose builds this when the tag is missing and then leaves it alone. `pull_policy: build`
+    # would rebuild on every `up`, which means resolving the digest-pinned base image against the
+    # registry every time - a network round trip, and an exercise that fails with
+    # `error getting credentials` when the credential helper has a bad day.
+    # After editing anything under app/, rebuild explicitly: `docker compose build`.
+    build: ../app
+    environment:
+      <<: *app-env
+      SERVICE_NAME: api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: ["node", "src/worker.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker
+      WORK_MS: ${WORK_MS:-200}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  migrate:
+    <<: *app
+    command: ["node", "src/migrate.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: migrate
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_DB: jobs
+      POSTGRES_PASSWORD: ${PGPASSWORD:?PGPASSWORD is not set - copy .env.example to .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jobs", "-d", "jobs"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+    labels:
+      course: docker-practice
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+    labels:
+      course: docker-practice
+    restart: unless-stopped
+
+  # Load generator for exercises 2 and 3: docker compose run --rm load --url http://api:3000/ ...
+  load:
+    image: week07-jobs:1.0
+    entrypoint: ["node", "src/load.js"]
+    networks: [front, back]
+    profiles: [tools]
+    labels:
+      course: docker-practice
+
+networks:
+  front:
+    labels:
+      course: docker-practice
+  back:
+    internal: true
+    labels:
+      course: docker-practice
+
+volumes:
+  pgdata:
+    labels:
+      course: docker-practice
+  redisdata:
+    labels:
+      course: docker-practice

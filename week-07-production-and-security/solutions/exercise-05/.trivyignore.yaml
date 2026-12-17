@@ -1,0 +1,54 @@
+# Suppressions for week06-node:before.
+#
+# Every entry is a decision with a name on it, not a way to make the build go green. Three rules:
+#   1. One CVE per entry. Trivy has no wildcard for ids, and that is the point - you cannot
+#      suppress a class of findings without reading them.
+#   2. `statement` says why this finding cannot hurt this image. "We'll fix it later" is not a
+#      reason; "the vulnerable code is never executed" is.
+#   3. `expired_at` is mandatory in practice. After that date the entry stops applying and the
+#      finding comes back, so a suppression cannot outlive the reasoning behind it.
+#
+# `paths` scopes each entry to the package that was triaged. Without it, a suppression for npm's
+# bundled copy of `tar` would also silence the application's own copy if one were ever added.
+vulnerabilities:
+  - id: CVE-2026-137199
+    paths:
+      - usr/local/lib/node_modules/npm/node_modules/cross-spawn/package.json
+    statement: >-
+      cross-spawn is bundled inside npm, which is present only because the base image ships it.
+      The container's entrypoint is `node src/server.js`; npm is never invoked at runtime, and the
+      image runs with a read-only root filesystem and no package manager credentials, so there is
+      no path that reaches this code. Tracked for removal by moving to a multi-stage build that
+      does not copy the npm CLI into the runtime layer.
+    expired_at: 2027-03-31
+  - id: CVE-2026-137197
+    paths:
+      - usr/local/lib/node_modules/npm/node_modules/cross-spawn/package.json
+    statement: >-
+      Same package and same reasoning as CVE-2026-137199: npm's bundled cross-spawn, never
+      executed by the running container.
+    expired_at: 2027-03-31
+  - id: CVE-2024-21538
+    paths:
+      - usr/local/lib/node_modules/npm/node_modules/cross-spawn/package.json
+    statement: >-
+      Same package and same reasoning as CVE-2026-137199. This one is a ReDoS, which needs
+      attacker-controlled input reaching a spawn argument - impossible when nothing spawns.
+    expired_at: 2027-03-31
+  - id: CVE-2026-59873
+    paths:
+      - usr/local/lib/node_modules/npm/node_modules/tar/package.json
+    statement: >-
+      npm's bundled tar, used only when npm extracts a package tarball. The runtime container
+      installs nothing, so no untrusted archive is ever extracted.
+    expired_at: 2027-03-31
+
+  # Deliberately left expired, to show what that does. The reasoning was sound in June; it was
+  # never revisited, so Trivy reports the finding again instead of trusting a stale decision.
+  - id: CVE-2026-9496
+    paths:
+      - usr/local/lib/node_modules/npm/node_modules/pacote/package.json
+    statement: >-
+      pacote is npm's package fetcher and is unreachable at runtime, but this entry was written
+      with a 30-day expiry and nobody renewed it.
+    expired_at: 2026-06-30

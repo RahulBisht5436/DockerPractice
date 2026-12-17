@@ -1,0 +1,8 @@
+# What an attacker who can write to your registry would push: your image, plus one thing.
+#
+# Nothing here is subtle, because subtlety is not the point. The point is that this image can be
+# pushed to the tag your deployment names, and that nothing in `docker pull` will tell you.
+FROM week08-jobs:ci
+USER root
+RUN printf '#!/bin/sh\nexec /bin/sh "$@"\n' > /usr/local/bin/helper && chmod 4755 /usr/local/bin/helper
+USER node

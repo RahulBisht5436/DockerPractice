@@ -1,0 +1,5 @@
+# Exercise 3 part D: the shell-wrapper mistake. `sh` becomes PID 1 and node its child. Because the
+# command string has two commands, the shell cannot simply exec node, so it stays in between.
+services:
+  api:
+    command: ["sh", "-c", "node src/api.js; echo api exited"]
