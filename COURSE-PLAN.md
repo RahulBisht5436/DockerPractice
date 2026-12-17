@@ -48,8 +48,8 @@ does, rather than treating it as magic YAML.
 | 04 | [week-04-networking](week-04-networking/README.md) | Written |
 | 05 | [week-05-docker-compose](week-05-docker-compose/README.md) | Written |
 | 06 | [week-06-advanced-builds](week-06-advanced-builds/README.md) | Written |
-| 07 | `week-07-production-and-security` | Planned |
-| 08 | `week-08-cicd-and-capstone` | Planned |
+| 07 | [week-07-production-and-security](week-07-production-and-security/README.md) | Written |
+| 08 | [week-08-cicd-and-capstone](week-08-cicd-and-capstone/README.md) | Written |
 
 ---
 

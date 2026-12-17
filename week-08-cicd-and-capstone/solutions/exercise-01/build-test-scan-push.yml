@@ -1,0 +1,187 @@
+# The reference pipeline for Week 08: lint -> build -> test the built image -> scan -> push -> sign.
+#
+# This file deliberately lives here and NOT in .github/workflows/, so it does not run on this
+# teaching repository. To use it on a real project, copy it to .github/workflows/ and change the
+# two values under `env`.
+#
+# Every gate here is a step you can run on your laptop. `run-locally.sh` runs the same sequence
+# against a local registry, which is how the solutions measured it - CI minutes are a bad place to
+# learn what a pipeline does.
+
+name: build-test-scan-push
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+    branches: [main]
+
+# Least privilege, set per workflow rather than per repository. `packages: write` is needed only to
+# push to GHCR, and `id-token: write` only for cosign keyless signing - which exchanges this token
+# with Sigstore for a short-lived certificate. Without that line, keyless signing fails with a
+# confusing OIDC error.
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+# A second push to the same branch cancels the first. Tags are excluded: a release build should
+# never be cancelled by the next one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}/jobs
+  CONTEXT: week-07-production-and-security/exercises/app
+  TRIVY_VERSION: "0.77.0"
+  HADOLINT_VERSION: v2.14.0-alpine
+
+jobs:
+  # ---------------------------------------------------------------------------------------------
+  # Lint is a separate job because it needs no Docker build and finishes in seconds. A reviewer
+  # seeing a red cross on `lint` knows immediately that nothing else is worth reading yet.
+  # ---------------------------------------------------------------------------------------------
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: hadolint
+        run: |
+          docker run --rm -i \
+            -v "$PWD/week-08-cicd-and-capstone/exercises/pipeline/.hadolint.yaml:/.hadolint.yaml:ro" \
+            hadolint/hadolint:${{ env.HADOLINT_VERSION }} \
+            hadolint --config /.hadolint.yaml - < "${{ env.CONTEXT }}/Dockerfile"
+
+  # ---------------------------------------------------------------------------------------------
+  # One job for build, test and scan, because all three need the same image and passing an image
+  # between jobs means pushing it somewhere first - which would mean publishing an artifact that
+  # has not been tested yet.
+  # ---------------------------------------------------------------------------------------------
+  build:
+    needs: lint
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Tags are derived from git metadata rather than written by hand, so a tag can never
+      # disagree with the commit it was built from:
+      #   push to main          -> sha-<short>, edge
+      #   tag v1.4.2            -> 1.4.2, 1.4, 1, latest
+      #   pull request          -> pr-<number>   (built, tested, scanned, never pushed)
+      - name: Derive tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=pr
+            type=sha,format=short
+            type=raw,value=edge,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+          labels: |
+            org.opencontainers.image.title=week08-jobs
+
+      # Build once for the local daemon so the tests run against the exact artifact. `load: true`
+      # is single-platform by definition, which is why the push below is a second build. The GitHub
+      # Actions cache makes the second one cheap: every layer is already in the cache.
+      - name: Build for testing
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ env.CONTEXT }}
+          load: true
+          tags: jobs:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The gate that matters most, and the one most pipelines skip. It starts the real stack with
+      # the image that was just built and asserts behaviour over HTTP. A unit test proves the source
+      # is correct; this proves the artifact is.
+      - name: Test the built image
+        run: week-08-cicd-and-capstone/exercises/pipeline/smoke-test.sh jobs:ci
+
+      # Trivy by `docker run` rather than an action, for three reasons: it is the same command that
+      # runs on a laptop, it pins an exact scanner version, and it needs no action whose own supply
+      # chain you would have to review.
+      - name: Scan for HIGH and CRITICAL
+        run: |
+          docker save -o /tmp/img.tar jobs:ci
+          docker run --rm -v /tmp:/scan -v trivy-cache:/root/.cache \
+            aquasec/trivy:${{ env.TRIVY_VERSION }} image \
+              --input /scan/img.tar --scanners vuln \
+              --severity HIGH,CRITICAL --ignore-unfixed \
+              --ignorefile /scan/.trivyignore.yaml \
+              --exit-code 1 --format table
+        # The ignore file is copied next to the tarball so Trivy can read it from the mount.
+        # See exercise 1 for why `--ignore-unfixed` belongs on the gate and not on the report.
+
+      # Pull requests stop here: built, tested and scanned, but nothing published. A fork cannot
+      # obtain a package-write token this way either.
+      - name: Log in to the registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push, with attestations
+        id: push
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ env.CONTEXT }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          sbom: true
+          provenance: mode=max
+
+      # Keyless signing: no key to store, rotate or leak. cosign exchanges the workflow's OIDC
+      # token for a short-lived certificate from Fulcio and records the signature in the Rekor
+      # transparency log. The certificate names this workflow, which is what verification checks.
+      - uses: sigstore/cosign-installer@v3
+        if: github.event_name != 'pull_request'
+
+      - name: Sign the image by digest
+        if: github.event_name != 'pull_request'
+        run: |
+          cosign sign --yes \
+            "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}"
+
+      # Verification in the same workflow proves the plumbing works. The verification that matters
+      # happens at deploy time, on a different machine, before anything is started.
+      - name: Verify the signature
+        if: github.event_name != 'pull_request'
+        run: |
+          cosign verify \
+            --certificate-identity-regexp "^https://github.com/${{ github.repository }}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}"
+
+      - name: Record what was published
+        if: github.event_name != 'pull_request'
+        run: |
+          {
+            echo "### Published"
+            echo
+            echo '```'
+            echo "version: ${{ steps.meta.outputs.version }}"
+            echo "digest:  ${{ steps.push.outputs.digest }}"
+            echo '```'
+            echo
+            echo "Deploy this by digest, never by tag."
+          } >> "$GITHUB_STEP_SUMMARY"

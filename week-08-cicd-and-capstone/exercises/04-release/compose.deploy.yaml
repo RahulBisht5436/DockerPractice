@@ -1,0 +1,113 @@
+# The deployment stack for exercise 4. One thing distinguishes it from every Compose file so far:
+#
+#   image: ${APP_IMAGE:?...}
+#
+# There is no `build:`, and no tag written into the file. What runs is whatever digest the release
+# file names, which is the whole point of the exercise: a deploy is a change to one line of state,
+# it is reviewable, and rolling back is setting that line to its previous value.
+#
+#   APP_IMAGE=127.0.0.1:5000/jobs@sha256:... docker compose -f compose.deploy.yaml up -d --wait
+#
+# In a real deployment APP_IMAGE comes from a file in the repository that the pipeline updates, or
+# from the deployment tool's own state. Never from a human typing a tag.
+name: week08-deploy
+
+x-app: &app
+  image: ${APP_IMAGE:?APP_IMAGE is not set - deploy by digest, see .env.example}
+  networks: [back]
+  labels:
+    course: docker-practice
+  restart: unless-stopped
+  environment: &app-env
+    PGHOST: db
+    PGUSER: jobs
+    PGDATABASE: jobs
+    PGPASSWORD: ${PGPASSWORD:?PGPASSWORD is not set}
+    REDIS_URL: redis://redis:6379
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    DB_CONNECT_ATTEMPTS: "20"
+
+services:
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:${APP_PORT:-18900}:3000"
+    environment:
+      <<: *app-env
+      SERVICE_NAME: api
+    healthcheck:
+      test: ["CMD", "node", "src/healthcheck.js"]
+      interval: 2s
+      timeout: 2s
+      retries: 5
+      start_period: 5s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: ["node", "src/worker.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker
+      WORK_MS: "50"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  migrate:
+    <<: *app
+    command: ["node", "src/migrate.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: migrate
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_DB: jobs
+      POSTGRES_PASSWORD: ${PGPASSWORD:?PGPASSWORD is not set}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jobs", "-d", "jobs"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+      start_period: 3s
+    labels:
+      course: docker-practice
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+    labels:
+      course: docker-practice
+    restart: unless-stopped
+
+networks:
+  back:
+    labels:
+      course: docker-practice
+
+volumes:
+  pgdata:
+    labels:
+      course: docker-practice

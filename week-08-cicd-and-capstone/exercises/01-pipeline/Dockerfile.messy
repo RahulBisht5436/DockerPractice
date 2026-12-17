@@ -1,0 +1,23 @@
+# A Dockerfile for the same application, written the way it usually arrives in a pull request.
+# Nothing here is invented: every line is a mistake this course has already diagnosed.
+#
+# Exercise 1 part A runs the lint gate against this file. Before you do, read it and write down
+# what you expect to be flagged - then compare. The gap between your list and hadolint's is the
+# useful part.
+FROM node:latest
+
+RUN apt-get update
+RUN apt-get install -y curl
+RUN apt-get install -y jq
+
+WORKDIR /app
+
+COPY . .
+
+RUN npm install
+
+ENV NPM_TOKEN=npm_pretendThisIsReal0000000000000000000000
+
+EXPOSE 3000
+
+CMD npm run api

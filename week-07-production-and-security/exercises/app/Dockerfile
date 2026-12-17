@@ -14,8 +14,11 @@ RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
-COPY package.json ./
-COPY src ./src
+# Explicit modes, because COPY otherwise preserves the build context's permission bits, and a context
+# on a Windows drive reports every file as 0777. Read-only, root-owned application code is the result
+# we want on every host: the process that runs it cannot rewrite it.
+COPY --chmod=0444 package.json ./
+COPY --chmod=0555 src ./src
 USER node
 EXPOSE 3000
 

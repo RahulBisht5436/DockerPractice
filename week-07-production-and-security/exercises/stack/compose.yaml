@@ -5,10 +5,12 @@
 #   cp .env.example .env && docker compose up -d --wait
 name: week07
 
+# One image, several roles. Only `api` declares `build:`; Compose builds every buildable service
+# before it creates any container, so the others are guaranteed to find the tag. Giving all four
+# services the same `build:` makes Compose build one tag four times in parallel, which fails with
+# `image "week07-jobs:1.0": already exists` on the containerd image store.
 x-app: &app
   image: week07-jobs:1.0
-  build: ../app
-  pull_policy: build
   networks: [front, back]
   labels:
     course: docker-practice
@@ -38,6 +40,12 @@ services:
 
   api:
     <<: *app
+    # Compose builds this when the tag is missing and then leaves it alone. `pull_policy: build`
+    # would rebuild on every `up`, which means resolving the digest-pinned base image against the
+    # registry every time - a network round trip, and an exercise that fails with
+    # `error getting credentials` when the credential helper has a bad day.
+    # After editing anything under app/, rebuild explicitly: `docker compose build`.
+    build: ../app
     environment:
       <<: *app-env
       SERVICE_NAME: api

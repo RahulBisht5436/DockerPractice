@@ -280,7 +280,9 @@ socket, and keep the database in the `w6-trivy-cache` volume.
    CRITICAL and HIGH finding: where it lives (`PkgPath`), whether the running application can reach
    it, and a decision with a reason.
 6. Turn your accept and not-reachable decisions into a `.trivyignore.yaml` with a `statement` and an
-   `expired_at` date for each, and show that the scan now passes with `--exit-code 1`.
+   `expired_at` date for each, and measure what it buys you: run the scan with `--exit-code 1` with
+   and without the file. Give one entry a date in the past and check whether it still applies. If
+   the gate is still red, say what would actually turn it green.
 7. Run Trivy's misconfiguration scanner on this week's Dockerfile and Compose files
    (`trivy config`). Does it find anything exercise 1 did not already fix?
 
@@ -289,8 +291,8 @@ socket, and keep the database in the `w6-trivy-cache` volume.
 - A table of findings per image, all and fixable.
 - An SBOM file and its component count, and an answer to "is the Node.js runtime in it?".
 - A completed triage note where every row has a decision a reviewer could check.
-- A `.trivyignore.yaml` where every entry has a reason and an expiry date, and a scan that exits 0
-  with it and 1 without it.
+- A `.trivyignore.yaml` where every entry has a reason and an expiry date, evidence of which entries
+  applied and which did not, and a named change that gets the gate to exit 0.
 
 ---
 

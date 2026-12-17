@@ -58,14 +58,38 @@ for svc in proxy api worker db redis; do
 done
 echo "  api heap ceiling: $(dcl exec -T api node -e "console.log(Math.round(require('v8').getHeapStatistics().heap_size_limit/1048576)+' MB')")"
 echo "  redis maxmemory:  $(dcl exec -T redis redis-cli config get maxmemory | tail -1) bytes, policy $(dcl exec -T redis redis-cli config get maxmemory-policy | tail -1)"
+echo "  proxy processes:  $(docker stats --no-stream --format '{{.PIDs}}' "$(dcl ps -q proxy)") (worker_processes pinned, not auto)"
 echo "  measured again, with limits:"
 "$EX/02-limits/measure-usage.sh" 10 "$HARD" "$LIM"
 
 echo
-echo "== H. which limit cost the GET /jobs throughput? =="
-echo "  db at cpus=1.0:"
+echo "== H. does a CPU limit cost throughput? =="
+echo "  as sized (api cpus=2.0, db cpus=2.0):"
 "$EX/02-limits/throttle-check.sh" "http://api:3000/jobs?limit=100" "$HARD" "$LIM" | sed 's/^/  /'
-docker update --cpus 2 "$(dcl ps -q db)" >/dev/null
-echo "  db raised to cpus=2.0 with docker update, same data:"
+# `docker update` changes the limit on a running container, so the comparison is on the same data in
+# the same table: the only variable is the quota.
+docker update --cpus 1 "$(dcl ps -q api)" >/dev/null
+docker update --cpus 1 "$(dcl ps -q db)" >/dev/null
+echo "  both lowered to cpus=1.0 with docker update, same data:"
 "$EX/02-limits/throttle-check.sh" "http://api:3000/jobs?limit=100" "$HARD" "$LIM" | sed 's/^/  /'
 echo "  jobs in the table: $(dcl exec -T db psql -U jobs -d jobs -tAc 'SELECT count(*) FROM jobs')"
+
+echo
+echo "== I. is the GET / drop between A and G a real cost of the limits? =="
+# Parts A and G differ by about 25 % on GET /, which is the kind of number that starts a week of
+# tuning. Before believing it, change one thing at a time on a stack that is already running.
+NOCAP="$HERE/compose.no-heap-cap.yaml"
+docker update --cpus 2 "$(dcl ps -q api)" >/dev/null   # undo part H
+docker update --cpus 2 "$(dcl ps -q db)" >/dev/null
+echo "  1. the sized quota (cpus=2.0):"
+"$EX/02-limits/throttle-check.sh" "http://api:3000/" "$HARD" "$LIM" | sed 's/^/    /'
+echo "  2. the same container with the quota removed (docker update --cpus 0):"
+docker update --cpus 0 "$(dcl ps -q api)" >/dev/null
+"$EX/02-limits/throttle-check.sh" "http://api:3000/" "$HARD" "$LIM" | sed 's/^/    /'
+echo "  3. the quota put back, to show the spread between identical runs:"
+docker update --cpus 2 "$(dcl ps -q api)" >/dev/null
+"$EX/02-limits/throttle-check.sh" "http://api:3000/" "$HARD" "$LIM" | sed 's/^/    /'
+echo "  4. the other new variable, the 64 MB heap ceiling, removed:"
+docker compose -f "$STACK/compose.yaml" -f "$HARD" -f "$LIM" -f "$NOCAP" up -d --wait --force-recreate api >/dev/null 2>&1
+"$EX/02-limits/throttle-check.sh" "http://api:3000/" "$HARD" "$LIM" "$NOCAP" | sed 's/^/    /'
+dcl up -d --wait --force-recreate api >/dev/null 2>&1
